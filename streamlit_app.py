@@ -1,151 +1,47 @@
 import streamlit as st
 import pandas as pd
-import math
-from pathlib import Path
+import plotly.express as px
 
-# Set the title and favicon that appear in the Browser's tab bar.
-st.set_page_config(
-    page_title='GDP dashboard',
-    page_icon=':earth_americas:', # This is an emoji shortcode. Could be a URL too.
-)
+# 1. 페이지 레이아웃을 넓게 설정
+st.set_page_config(page_title="나의 자산관리", layout="wide")
 
-# -----------------------------------------------------------------------------
-# Declare some useful functions.
+# 2. 메인 타이틀
+st.title("💰 나의 자산관리 대시보드")
+st.subheader("환영합니다! 한눈에 자산 비중과 현황을 확인하세요.")
 
-@st.cache_data
-def get_gdp_data():
-    """Grab GDP data from a CSV file.
+st.divider() # 구분선
 
-    This uses caching to avoid having to read the file every time. If we were
-    reading from an HTTP endpoint instead of a file, it's a good idea to set
-    a maximum age to the cache with the TTL argument: @st.cache_data(ttl='1d')
-    """
+# 3. 데이터 준비 (이 금액과 종류를 나중에 본인 자산으로 바꾸시면 됩니다)
+asset_data = {
+    "자산 종류": ["예적금", "국내주식", "미국주식", "가상화폐", "CMA 현금"],
+    "보유 금액(원)":,
+    "투자 성향": ["안전형", "공격형", "공격형", "초공격형", "안전형"]
+}
+df = pd.DataFrame(asset_data)
 
-    # Instead of a CSV on disk, you could read from an HTTP endpoint here too.
-    DATA_FILENAME = Path(__file__).parent/'data/gdp_data.csv'
-    raw_gdp_df = pd.read_csv(DATA_FILENAME)
+# 4. 상단 총 자산 요약 카드 표시
+total_amount = df["보유 금액(원)"].sum()
+st.metric(label="📊 나의 총 자산", value=f"{total_amount:,} 원")
 
-    MIN_YEAR = 1960
-    MAX_YEAR = 2022
+st.divider() # 구분선
 
-    # The data above has columns like:
-    # - Country Name
-    # - Country Code
-    # - [Stuff I don't care about]
-    # - GDP for 1960
-    # - GDP for 1961
-    # - GDP for 1962
-    # - ...
-    # - GDP for 2022
-    #
-    # ...but I want this instead:
-    # - Country Name
-    # - Country Code
-    # - Year
-    # - GDP
-    #
-    # So let's pivot all those year-columns into two: Year and GDP
-    gdp_df = raw_gdp_df.melt(
-        ['Country Code'],
-        [str(x) for x in range(MIN_YEAR, MAX_YEAR + 1)],
-        'Year',
-        'GDP',
+# 5. 화면을 왼쪽(col1)과 오른쪽(col2)으로 반반 나누기
+col1, col2 = st.columns(2)
+
+with col1:
+    st.subheader("🗂️ 자산별 상세 현황")
+    # 마우스로 정렬 가능한 스마트 표 출력
+    st.dataframe(df, use_container_width=True)
+
+with col2:
+    st.subheader("🍕 자산 포트폴리오 비중")
+    # Plotly 라이브러리로 도넛 모양의 원형 그래프 그리기
+    fig = px.pie(
+        df, 
+        values='보유 금액(원)', 
+        names='자산 종류', 
+        hole=0.4, # 가운데 구멍 크기 (도넛 형태)
+        color_discrete_sequence=px.colors.sequential.RdBu
     )
-
-    # Convert years from string to integers
-    gdp_df['Year'] = pd.to_numeric(gdp_df['Year'])
-
-    return gdp_df
-
-gdp_df = get_gdp_data()
-
-# -----------------------------------------------------------------------------
-# Draw the actual page
-
-# Set the title that appears at the top of the page.
-'''
-# :earth_americas: GDP dashboard
-
-Browse GDP data from the [World Bank Open Data](https://data.worldbank.org/) website. As you'll
-notice, the data only goes to 2022 right now, and datapoints for certain years are often missing.
-But it's otherwise a great (and did I mention _free_?) source of data.
-'''
-
-# Add some spacing
-''
-''
-
-min_value = gdp_df['Year'].min()
-max_value = gdp_df['Year'].max()
-
-from_year, to_year = st.slider(
-    'Which years are you interested in?',
-    min_value=min_value,
-    max_value=max_value,
-    value=[min_value, max_value])
-
-countries = gdp_df['Country Code'].unique()
-
-if not len(countries):
-    st.warning("Select at least one country")
-
-selected_countries = st.multiselect(
-    'Which countries would you like to view?',
-    countries,
-    ['DEU', 'FRA', 'GBR', 'BRA', 'MEX', 'JPN'])
-
-''
-''
-''
-
-# Filter the data
-filtered_gdp_df = gdp_df[
-    (gdp_df['Country Code'].isin(selected_countries))
-    & (gdp_df['Year'] <= to_year)
-    & (from_year <= gdp_df['Year'])
-]
-
-st.header('GDP over time', divider='gray')
-
-''
-
-st.line_chart(
-    filtered_gdp_df,
-    x='Year',
-    y='GDP',
-    color='Country Code',
-)
-
-''
-''
-
-
-first_year = gdp_df[gdp_df['Year'] == from_year]
-last_year = gdp_df[gdp_df['Year'] == to_year]
-
-st.header(f'GDP in {to_year}', divider='gray')
-
-''
-
-cols = st.columns(4)
-
-for i, country in enumerate(selected_countries):
-    col = cols[i % len(cols)]
-
-    with col:
-        first_gdp = first_year[first_year['Country Code'] == country]['GDP'].iat[0] / 1000000000
-        last_gdp = last_year[last_year['Country Code'] == country]['GDP'].iat[0] / 1000000000
-
-        if math.isnan(first_gdp):
-            growth = 'n/a'
-            delta_color = 'off'
-        else:
-            growth = f'{last_gdp / first_gdp:,.2f}x'
-            delta_color = 'normal'
-
-        st.metric(
-            label=f'{country} GDP',
-            value=f'{last_gdp:,.0f}B',
-            delta=growth,
-            delta_color=delta_color
-        )
+    # 대시보드 화면에 그래프 넣기
+    st.plotly_chart(fig, use_container_width=True)
